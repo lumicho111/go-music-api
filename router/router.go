@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"net/http"
 	"os"
+	"github.com/guohuiyuan/go-music-api/service"
 	"github.com/guohuiyuan/go-music-api/handler"
 
 	"github.com/gin-gonic/gin"
@@ -17,6 +18,17 @@ import (
 func SetupRouter() *gin.Engine {
 	r := gin.New()
 	r.Use(gin.Recovery())
+	// The private API uses explicit Authorization, never ambient cross-origin cookies.
+	r.Use(func(c *gin.Context) {
+		c.Header("Access-Control-Allow-Origin", "*")
+		c.Header("Access-Control-Allow-Headers", "Authorization, Content-Type")
+		c.Header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+		if c.Request.Method == "OPTIONS" {
+			c.AbortWithStatus(204)
+			return
+		}
+		c.Next()
+	})
 	r.Use(func(c *gin.Context) {
 		c.Header("Cache-Control", "no-store")
 		c.Header("Referrer-Policy", "no-referrer")
@@ -69,6 +81,17 @@ $('lists').onclick=async()=>{$('listState').textContent='读取中…';$('playli
 		sys := api.Group("/system")
 		{
 			sys.GET("/qr_login/sources", handler.GetQRLoginSources)
+			sys.GET("/qq/status", func(c *gin.Context) {
+				c.JSON(200, gin.H{"code": 200, "data": gin.H{"configured": service.CM.Get("qq") != ""}})
+			})
+			sys.POST("/qq/logout", func(c *gin.Context) {
+				service.CM.SetAll(map[string]string{"qq": ""})
+				if err := service.CM.Save(); err != nil {
+					c.JSON(500, gin.H{"code": 500, "msg": "QQ session persistence failed"})
+					return
+				}
+				c.JSON(200, gin.H{"code": 200})
+			})
 			sys.POST("/qr_login/:source", handler.CreateQRLogin)
 			sys.GET("/qr_login/:source", handler.CheckQRLogin)
 		}
