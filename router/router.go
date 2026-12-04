@@ -1,6 +1,10 @@
 package router
 
 import (
+	"crypto/sha256"
+	"crypto/subtle"
+	"net/http"
+	"os"
 	"github.com/guohuiyuan/go-music-api/handler"
 
 	"github.com/gin-gonic/gin"
@@ -11,17 +15,21 @@ import (
 )
 
 func SetupRouter() *gin.Engine {
-	r := gin.Default()
-
-	// 跨域处理 (对齐 server.go 的 corsMiddleware)
+	r := gin.New()
+	r.Use(gin.Recovery())
 	r.Use(func(c *gin.Context) {
-		c.Writer.Header().Set("Access-Control-Allow-Origin", "*")
-		c.Writer.Header().Set("Access-Control-Allow-Methods", "POST, GET, OPTIONS, PUT, DELETE, UPDATE")
-		c.Writer.Header().Set("Access-Control-Allow-Headers", "Origin, X-Requested-With, Content-Type, Accept, Authorization")
-		c.Writer.Header().Set("Access-Control-Expose-Headers", "Content-Length, Access-Control-Allow-Origin, Access-Control-Allow-Headers, Cache-Control, Content-Language, Content-Type")
-		c.Writer.Header().Set("Access-Control-Allow-Credentials", "true")
-		if c.Request.Method == "OPTIONS" {
-			c.AbortWithStatus(204)
+		c.Header("Cache-Control", "no-store")
+		c.Header("Referrer-Policy", "no-referrer")
+		password := os.Getenv("MUSIC_API_PASSWORD")
+		if len(password) < 24 {
+			c.AbortWithStatus(http.StatusServiceUnavailable)
+			return
+		}
+		user, supplied, ok := c.Request.BasicAuth()
+		want, got := sha256.Sum256([]byte(password)), sha256.Sum256([]byte(supplied))
+		if !ok || user != "music" || subtle.ConstantTimeCompare(want[:], got[:]) != 1 {
+			c.Header("WWW-Authenticate", `Basic realm="Private Music API", charset="UTF-8"`)
+			c.AbortWithStatus(http.StatusUnauthorized)
 			return
 		}
 		c.Next()
@@ -38,8 +46,6 @@ func SetupRouter() *gin.Engine {
 		// 1. 系统配置
 		sys := api.Group("/system")
 		{
-			sys.GET("/cookies", handler.GetCookies)
-			sys.POST("/cookies", handler.SetCookies)
 			sys.GET("/qr_login/sources", handler.GetQRLoginSources)
 			sys.POST("/qr_login/:source", handler.CreateQRLogin)
 			sys.GET("/qr_login/:source", handler.CheckQRLogin)
@@ -89,8 +95,6 @@ func SetupRouter() *gin.Engine {
 	// 直接挂载即可无缝衔接原有的网页前端。
 	compat := r.Group("/music")
 	{
-		compat.GET("/cookies", handler.GetCookies)
-		compat.POST("/cookies", handler.SetCookies)
 		compat.GET("/qr_login/sources", handler.GetQRLoginSources)
 		compat.POST("/qr_login/:source", handler.CreateQRLogin)
 		compat.GET("/qr_login/:source", handler.CheckQRLogin)
