@@ -3,6 +3,9 @@ package handler
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
+	"net"
+	"regexp"
 	"fmt"
 	"io"
 	"net/http"
@@ -450,7 +453,7 @@ func UnifiedSearch(c *gin.Context) {
 						} else if len(sources) == 1 && s == "qq" {
 							// Never expose upstream raw errors which may include credentials.
 							mu.Lock()
-							errorMsg = "QQ 音乐上游搜索请求失败，请检查服务网络与登录状态后重试"
+							errorMsg = qqSearchDiagnostic(err)
 							mu.Unlock()
 						}
 					}
@@ -1327,4 +1330,30 @@ func levenshteinDistance(a, b string) int {
 		prev, cur = cur, prev
 	}
 	return prev[lb]
+}
+
+ 
+// Report the upstream failure category and status, not cookies, URLs, or body content.
+func qqSearchDiagnostic(err error) string {
+ if err == nil { return "QQ search: unknown failure" }
+ msg := err.Error()
+ if m:=regexp.MustCompile(`http (?:request|post) failed: status ([1-5][0-9]{2})`).FindStringSubmatch(msg);len(m)==2{return "QQ search upstream HTTP "+m[1]}
+ var dns *net.DNSError
+ if errors.As(err,&dns){return "QQ search upstream DNS lookup failed"}
+ var ne net.Error
+ if errors.As(err,&ne)&&ne.Timeout(){return "QQ search upstream network timeout"}
+ var syntax *json.SyntaxError
+ if errors.As(err,&syntax){return fmt.Sprintf("QQ search upstream JSON syntax error at byte %d",syntax.Offset)}
+ var typ *json.UnmarshalTypeError
+ if errors.As(err,&typ){return fmt.Sprintf("QQ search upstream JSON field type mismatch at byte %d",typ.Offset)}
+ lower:=strings.ToLower(msg)
+ switch {
+ case strings.Contains(lower,"tls")||strings.Contains(lower,"certificate"):return "QQ search upstream TLS/certificate failure"
+ case strings.Contains(lower,"connection refused"):return "QQ search upstream connection refused"
+ case strings.Contains(lower,"connection reset"):return "QQ search upstream connection reset"
+ case strings.Contains(lower,"unexpected eof"):return "QQ search upstream incomplete response (unexpected EOF)"
+ case strings.Contains(lower,"eof"):return "QQ search upstream closed connection (EOF)"
+ case strings.Contains(lower,"json parse"):return "QQ search upstream JSON parsing failed"
+ default:return fmt.Sprintf("QQ search upstream error type %T",err)
+ }
 }
