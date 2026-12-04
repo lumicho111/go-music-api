@@ -11,7 +11,7 @@ import (
 	swaggerFiles "github.com/swaggo/files"
 	ginSwagger "github.com/swaggo/gin-swagger"
 
-	_ "github.com/guohuiyuan/go-music-api/docs"
+	"github.com/guohuiyuan/go-music-api/docs"
 )
 
 func SetupRouter() *gin.Engine {
@@ -35,7 +35,9 @@ func SetupRouter() *gin.Engine {
 		c.Next()
 	})
 
-	// Swagger UI
+	// Swagger UI uses the current browser origin instead of localhost.
+	docs.SwaggerInfo.Host = ""
+	docs.SwaggerInfo.Schemes = []string{}
 	r.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 
 	// ==========================================
