@@ -447,6 +447,11 @@ func UnifiedSearch(c *gin.Context) {
 							mu.Lock()
 							allSongs = append(allSongs, res...)
 							mu.Unlock()
+						} else if len(sources) == 1 && s == "qq" {
+							// Never expose upstream raw errors which may include credentials.
+							mu.Lock()
+							errorMsg = "QQ 音乐上游搜索请求失败，请检查服务网络与登录状态后重试"
+							mu.Unlock()
 						}
 					}
 				}
