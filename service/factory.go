@@ -2,12 +2,6 @@ package service
 
 import (
 	"encoding/json"
-	"fmt"
-	"io"
-	"net/http"
-	"net/url"
-	"strconv"
-	"time"
 	"os"
 	"strings"
 	"sync"
@@ -247,7 +241,6 @@ func GetSourceDescription(source string) string {
 }
 
 func GetSearchFunc(source string) SearchFunc {
-	if source == "qq" { return searchQQHTTPS }
 	if p, ok := sourceProvider(source, CM.Get(source)).(provider.MusicProvider); ok {
 		return p.Search
 	}
@@ -401,50 +394,4 @@ func GetParseAlbumFunc(source string) func(string) (*model.Playlist, []model.Son
 		return p.ParseAlbum
 	}
 	return nil
-}
-
- 
-// Search the same QQ catalog over HTTPS. Keep account entitlement checks and
-// playback resolution in the existing provider; do not change session state.
-func searchQQHTTPS(keyword string) ([]model.Song, error) {
- cookie := CM.Get("qq")
- q := qq.New(cookie)
- params := url.Values{"w":{keyword}, "format":{"json"}, "p":{"1"}, "n":{"10"}}
- req, err := http.NewRequest(http.MethodGet, "https://c.y.qq.com/soso/fcgi-bin/search_for_qq_cp?"+params.Encode(), nil)
- if err != nil { return nil, fmt.Errorf("QQ search request invalid") }
- req.Header.Set("User-Agent", "Mozilla/5.0")
- req.Header.Set("Referer", "https://y.qq.com/")
- if cookie != "" { req.Header.Set("Cookie", cookie) }
- client := &http.Client{Timeout: 15*time.Second, CheckRedirect: func(r *http.Request, via []*http.Request) error { return http.ErrUseLastResponse }}
- resp, err := client.Do(req)
- if err != nil { return q.Search(keyword) }
- defer resp.Body.Close()
- if resp.StatusCode != http.StatusOK { return q.Search(keyword) }
- body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
- if err != nil { return q.Search(keyword) }
- var result struct {
-  Code int `json:"code"`
-  Data *struct { Song *struct { List []struct {
-   ID int64 `json:"songid"`
-   MID string `json:"songmid"`
-   Name string `json:"songname"`
-   Album string `json:"albumname"`
-   AlbumMID string `json:"albummid"`
-   Duration int `json:"interval"`
-   Singer []struct { Name string `json:"name"` } `json:"singer"`
-   Pay struct { Play int `json:"payplay"` } `json:"pay"`
-  } `json:"list"` } `json:"song"` } `json:"data"`
- }
- if json.Unmarshal(body,&result)!=nil || result.Code!=0 || result.Data==nil || result.Data.Song==nil { return q.Search(keyword) }
- vip,_:=q.IsVipAccount()
- songs:=make([]model.Song,0,len(result.Data.Song.List))
- for _,item:=range result.Data.Song.List {
-  if item.MID=="" || item.Name=="" || (!vip && item.Pay.Play==1) {continue}
-  names:=make([]string,0,len(item.Singer))
-  for _, singer:=range item.Singer {names=append(names,singer.Name)}
-  cover:=""
-  if item.AlbumMID!="" {cover="https://y.gtimg.cn/music/photo_new/T002R300x300M000"+item.AlbumMID+".jpg"}
-  songs=append(songs,model.Song{Source:"qq",ID:item.MID,Name:item.Name,Artist:strings.Join(names,"、"),Album:item.Album,AlbumID:item.AlbumMID,Duration:item.Duration,Cover:cover,Link:"https://y.qq.com/n/ryqq/songDetail/"+item.MID,Extra:map[string]string{"songmid":item.MID,"song_id":strconv.FormatInt(item.ID,10)}})
- }
- return songs,nil
 }
